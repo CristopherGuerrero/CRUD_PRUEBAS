@@ -4,13 +4,16 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
   <title>SUT — CRUD para pruebas (Sistema bajo prueba)</title>
-  <meta name="description" content="Aplicación demo CRUD pensada como "objeto bajo prueba" (SUT). Ideal para ejecutar unitarias, integración, funcionales, performance, seguridad y accesibilidad." />
+  <meta name="description" content="Aplicación demo CRUD pensada como 'objeto bajo prueba' (SUT). Ideal para ejecutar unitarias, integración, funcionales, performance, seguridad y accesibilidad." />
   <style>
     :root{--bg:#0f1724;--card:#0b1220;--muted:#9ca3af;--accent:#60a5fa}
     *{box-sizing:border-box;font-family:Inter,Arial,Helvetica,sans-serif}
     body{margin:0;background:linear-gradient(180deg,#071029 0%, #071827 100%);color:#e6eef8;padding:18px}
+
     .wrap{max-width:1100px;margin:0 auto;display:grid;grid-template-columns:1.1fr .9fr;gap:16px}
+
     .card{background:var(--card);padding:14px;border-radius:10px;box-shadow:0 6px 18px rgba(2,6,23,.6)}
+
     h1{margin:0 0 8px;font-size:20px}
     small{color:var(--muted)}
     label{display:block;margin:8px 0 6px;font-size:13px}
@@ -28,10 +31,37 @@
     .chip{padding:6px 8px;border-radius:999px;background:rgba(255,255,255,0.03);font-size:13px}
     .hidden{display:none}
     footer{margin-top:12px;text-align:center;color:var(--muted);font-size:13px}
+
+    /* Estilos para login */
+    #loginCard {
+      max-width: 320px;
+      margin: 60px auto;
+      padding: 20px 30px;
+      box-shadow: 0 6px 18px rgba(2,6,23,.6);
+      border-radius: 10px;
+      background: var(--card);
+    }
   </style>
 </head>
 <body>
-  <div class="wrap">
+
+  <!-- Login -->
+  <main id="loginCard" class="card" role="main">
+    <h1>Login</h1>
+    <form id="loginForm">
+      <label for="usernameInput">Usuario</label>
+      <input id="usernameInput" name="username" required minlength="3" autocomplete="username" placeholder="Usuario" />
+      <label for="passwordInput">Contraseña</label>
+      <input id="passwordInput" name="password" required type="password" autocomplete="current-password" placeholder="Contraseña" />
+      <div class="row" style="margin-top: 12px;">
+        <button type="submit" class="btn primary">Entrar</button>
+      </div>
+      <p id="loginError" class="muted" style="color: #f87171; margin-top: 10px; display:none;">Usuario o contraseña incorrectos</p>
+    </form>
+  </main>
+
+  <!-- CRUD wrap oculto inicialmente -->
+  <div class="wrap hidden" id="appWrap" aria-hidden="true">
     <main class="card" role="main">
       <h1>SUT — CRUD (Sistema bajo prueba)</h1>
       <p class="muted">Esta aplicación es el <strong>objeto bajo prueba</strong>. No ejecuta las pruebas por sí misma: su finalidad es servir como SUT para que tú o tus herramientas apliquen pruebas unitarias, de integración, funcionales, rendimiento, seguridad, accesibilidad, etc.</p>
@@ -112,113 +142,285 @@
   </div>
 
 <script>
-/* ---------------------------------
-   SUT: implementación (frontend-only)
-   - Simula una API asíncrona (window.sutApi)
-   - Guarda datos en localStorage
-   - Tiene un toggle para desactivar sanitización (útil para pruebas de seguridad)
-   - Permite bulk inserts para pruebas de rendimiento
-   ----------------------------------*/
+  // Usuario y contraseña hardcodeados
+  const VALID_USERNAME = "admin";
+  const VALID_PASSWORD = "1234";
 
-const STORAGE_KEY = 'sut_crud_v1'
-const statusEl = document.getElementById('status'); const logEl = document.getElementById('log')
-function log(msg){ const t = new Date().toISOString(); logEl.textContent = `[${t}] ${msg}\n` + logEl.textContent; }
+  const loginForm = document.getElementById('loginForm');
+  const loginError = document.getElementById('loginError');
+  const loginCard = document.getElementById('loginCard');
+  const appWrap = document.getElementById('appWrap');
 
-function load(){ try{ return JSON.parse(localStorage.getItem(STORAGE_KEY)||'[]') }catch(e){ return [] } }
-function save(arr){ localStorage.setItem(STORAGE_KEY, JSON.stringify(arr)) }
+  // Control simple de sesión en localStorage (opcional)
+  function isLoggedIn(){
+    return localStorage.getItem('sut_logged_in') === 'true';
+  }
+  function setLoggedIn(val){
+    localStorage.setItem('sut_logged_in', val ? 'true' : 'false');
+  }
 
-// sanitización configurable
-function sanitize(s){ const mode = document.getElementById('sanitizeToggle').value; if(mode==='off') return String(s); return String(s).replace(/[<>]/g,''); }
+  function showApp(){
+    loginCard.classList.add('hidden');
+    appWrap.classList.remove('hidden');
+    appWrap.setAttribute('aria-hidden', 'false');
+  }
+  function showLogin(){
+    loginCard.classList.remove('hidden');
+    appWrap.classList.add('hidden');
+    appWrap.setAttribute('aria-hidden', 'true');
+  }
 
-// Simulated async API
-window.sutApi = {
-  _simulate(fn){
-    const lat = Number(document.getElementById('latency').value)||0;
-    const mode = document.getElementById('errorMode').value;
-    const shouldError = mode==='always' || (mode==='random' && Math.random()<0.05);
-    return new Promise((res, rej)=>{
-      setTimeout(()=>{
-        if(shouldError) return rej(new Error('Simulated API error'));
-        try{ res(fn()) }catch(e){ rej(e) }
-      }, lat);
-    })
-  },
-  list(){ return this._simulate(()=> load()) },
-  get(id){ return this._simulate(()=> load().find(i=> i.id===id) || null) },
-  create(data){ return this._simulate(()=>{ const items = load(); const it = { id: Date.now()+Math.floor(Math.random()*9999), title: sanitize(data.title||''), owner: sanitize(data.owner||''), content: sanitize(data.content||''), created: new Date().toISOString() }; items.push(it); save(items); return it }) },
-  update(id, data){ return this._simulate(()=>{ const items = load(); const idx = items.findIndex(i=> i.id===id); if(idx<0) throw new Error('Not found'); items[idx] = {...items[idx], title: sanitize(data.title||items[idx].title), owner: sanitize(data.owner||items[idx].owner), content: sanitize(data.content||items[idx].content)}; save(items); return items[idx] }) },
-  delete(id){ return this._simulate(()=>{ let items = load(); const existed = items.some(i=> i.id===id); items = items.filter(i=> i.id!==id); save(items); return {deleted: existed} }) },
-  clear(){ return this._simulate(()=>{ save([]); return {ok:true} }) }
-}
+  loginForm.addEventListener('submit', e=>{
+    e.preventDefault();
+    const username = loginForm.username.value.trim();
+    const password = loginForm.password.value.trim();
 
-// UI wiring
-const form = document.getElementById('itemForm'), titleIn = document.getElementById('title'), ownerIn = document.getElementById('owner'), contentIn = document.getElementById('content')
-const itemsEl = document.getElementById('items'), searchIn = document.getElementById('search'), sortSel = document.getElementById('sort')
-let editId = null
+    if(username === VALID_USERNAME && password === VALID_PASSWORD){
+      setLoggedIn(true);
+      loginError.style.display = 'none';
+      showApp();
+      refresh(); // tu función para cargar los items
+    } else {
+      loginError.style.display = 'block';
+    }
+  });
 
-async function refresh(){ try{ statusEl.textContent='Cargando...'; const items = await window.sutApi.list(); renderItems(items); statusEl.textContent='Listo'; }catch(e){ statusEl.textContent='Error'; log('refresh error: '+e.message) } }
+  // Si ya estaba logueado (sesión guardada)
+  if(isLoggedIn()){
+    showApp();
+  } else {
+    showLogin();
+  }
 
-function renderItems(list){ const q = searchIn.value.trim().toLowerCase(); let items = list.slice(); if(q){ items = items.filter(i=> (i.title||'').toLowerCase().includes(q) || (i.owner||'').toLowerCase().includes(q)) }
-  const sort = sortSel.value; if(sort==='new') items.sort((a,b)=> new Date(b.created)-new Date(a.created)); else if(sort==='old') items.sort((a,b)=> new Date(a.created)-new Date(b.created)); else if(sort==='title') items.sort((a,b)=> (a.title||'').localeCompare(b.title||''));
-  itemsEl.innerHTML=''; if(items.length===0){ itemsEl.innerHTML='<div class="muted">No hay items</div>'; return }
-  items.forEach(it=>{
-    const div = document.createElement('div'); div.className='item';
-    const left = document.createElement('div'); left.innerHTML = `<strong>${escapeHtml(it.title)}</strong><div class="muted">${escapeHtml(it.owner)} — ${new Date(it.created).toLocaleString()}</div><div style="margin-top:6px">${escapeHtml(it.content)}</div>`
-    const right = document.createElement('div');
-    const editBtn = document.createElement('button'); editBtn.className='btn ghost'; editBtn.textContent='Editar'; editBtn.onclick = ()=> loadIntoForm(it.id)
-    const delBtn = document.createElement('button'); delBtn.className='btn ghost'; delBtn.textContent='Eliminar'; delBtn.onclick = ()=> deleteItem(it.id)
-    right.appendChild(editBtn); right.appendChild(delBtn);
-    div.appendChild(left); div.appendChild(right); itemsEl.appendChild(div);
-  })
-}
+  /* ---------------------------------
+     SUT: implementación (frontend-only)
+     - Simula una API asíncrona (window.sutApi)
+     - Guarda datos en localStorage
+     - Tiene un toggle para desactivar sanitización (útil para pruebas de seguridad)
+     - Permite bulk inserts para pruebas de rendimiento
+     ----------------------------------*/
 
-function escapeHtml(s){ // para renderizar en UI usamos escaping (probarás sanitización con toggle)
-  return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')
-}
+  const STORAGE_KEY = 'sut_crud_v1'
+  const statusEl = document.getElementById('status'); const logEl = document.getElementById('log')
+  function log(msg){ const t = new Date().toISOString(); logEl.textContent = `[${t}] ${msg}\n` + logEl.textContent; }
 
-async function loadIntoForm(id){ try{ const it = await window.sutApi.get(id); if(!it) return alert('No encontrado'); editId = it.id; titleIn.value = it.title; ownerIn.value = it.owner; contentIn.value = it.content; document.getElementById('saveBtn').textContent='Actualizar' }catch(e){ log('loadIntoForm: '+e.message) } }
+  function load(){ try{ return JSON.parse(localStorage.getItem(STORAGE_KEY)||'[]') }catch(e){ return [] } }
+  function save(arr){ localStorage.setItem(STORAGE_KEY, JSON.stringify(arr)) }
 
-form.addEventListener('submit', async (ev)=>{ ev.preventDefault(); const data = { title: titleIn.value, owner: ownerIn.value, content: contentIn.value }; try{
-  document.getElementById('saveBtn').disabled = true; if(editId){ await window.sutApi.update(editId, data); log('Actualizado id '+editId); editId = null; document.getElementById('saveBtn').textContent='Guardar' } else { const created = await window.sutApi.create(data); log('Creado id '+created.id) }
-  titleIn.value=''; ownerIn.value=''; contentIn.value=''; await refresh();
-}catch(e){ log('Save error: '+e.message); alert('Error: '+e.message) } finally{ document.getElementById('saveBtn').disabled = false } })
+  // sanitización configurable
+  function sanitize(s){ const mode = document.getElementById('sanitizeToggle').value; if(mode==='off') return String(s); return String(s).replace(/[<>]/g,''); }
 
-document.getElementById('cancelBtn').addEventListener('click', ()=>{ editId=null; form.reset(); document.getElementById('saveBtn').textContent='Guardar' })
+  // Simulated async API
+  window.sutApi = {
+    _simulate(fn){
+      const lat = Number(document.getElementById('latency').value)||0;
+      const mode = document.getElementById('errorMode').value;
+      const shouldError = mode==='always' || (mode==='random' && Math.random()<0.05);
+      return new Promise((res, rej)=>{
+        setTimeout(()=>{
+          if(shouldError) return rej(new Error('Simulated API error'));
+          try{ res(fn()) }catch(e){ rej(e) }
+        }, lat);
+      })
+    },
+    list(){ return this._simulate(()=> load()) },
+    get(id){ return this._simulate(()=> load().find(i=> i.id===id) || null) },
+    create(data){ return this._simulate(()=>{ const items = load(); const it = { id: Date.now()+Math.floor(Math.random()*9999), title: sanitize(data.title||''), owner: sanitize(data.owner||''), content: sanitize(data.content||''), created: new Date().toISOString() }; items.push(it); save(items); return it }) },
+    update(id, data){ return this._simulate(()=>{ const items = load(); const idx = items.findIndex(i=> i.id===id); if(idx<0) throw new Error('Not found'); items[idx] = {...items[idx], title: sanitize(data.title||items[idx].title), owner: sanitize(data.owner||items[idx].owner), content: sanitize(data.content||items[idx].content)}; save(items); return items[idx] }) },
+    delete(id){ return this._simulate(()=>{ let items = load(); const existed = items.some(i=> i.id===id); items = items.filter(i=> i.id!==id); save(items); return {deleted: existed} }) },
+    clear(){ return this._simulate(()=>{ save([]); return {ok:true} }) }
+  }
 
-async function deleteItem(id){ if(!confirm('Eliminar item?')) return; try{ await window.sutApi.delete(id); log('Eliminado '+id); await refresh(); }catch(e){ log('delete error: '+e.message) } }
+  // UI wiring
+  const form = document.getElementById('itemForm'), titleIn = document.getElementById('title'), ownerIn = document.getElementById('owner'), contentIn = document.getElementById('content')
+  const itemsEl = document.getElementById('items'), searchIn = document.getElementById('search'), sortSel = document.getElementById('sort')
+  let editId = null
 
-// controls
-searchIn.addEventListener('input', ()=> refresh())
-sortSel.addEventListener('change', ()=> refresh())
+  async function refresh(){ 
+    if(!isLoggedIn()) return; // No refrescar si no está logueado
+    try{ 
+      statusEl.textContent='Cargando...'; 
+      const items = await window.sutApi.list(); 
+      renderItems(items); 
+      statusEl.textContent='Listo'; 
+    }catch(e){ 
+      statusEl.textContent='Error'; 
+      log('refresh error: '+e.message) 
+    } 
+  }
 
-document.getElementById('seedBtn').addEventListener('click', ()=>{
-  if(!confirm('Sembrar 100 items?')) return; const arr=[]; for(let i=0;i<100;i++){ arr.push({title:'Tarea semilla '+(i+1),'owner':'auto','content':'Generado'}) }
-  // directamente push to storage
-  const cur = load(); const merged = cur.concat(arr.map((a,idx)=> ({...a, id: Date.now()+idx+Math.floor(Math.random()*999)}))); save(merged); log('Sembrados 100'); refresh();
-})
+  function renderItems(list){ 
+    const q = searchIn.value.trim().toLowerCase(); 
+    let items = list.slice(); 
+    if(q){ 
+      items = items.filter(i=> (i.title||'').toLowerCase().includes(q) || (i.owner||'').toLowerCase().includes(q)) 
+    }
+    const sort = sortSel.value; 
+    if(sort==='new'){ items.sort((a,b)=> new Date(b.created) - new Date(a.created)) } 
+    else if(sort==='old'){ items.sort((a,b)=> new Date(a.created) - new Date(b.created)) } 
+    else if(sort==='title'){ items.sort((a,b)=> (a.title||'').localeCompare(b.title||'')) }
 
-document.getElementById('bulkBtn').addEventListener('click', async ()=>{
-  if(!confirm('Insertar 500 items (prueba perf)?')) return; statusEl.textContent='Insertando 500...'; const start = performance.now(); for(let i=0;i<500;i++){ await window.sutApi.create({title:'Bulk '+i, owner:'perf', content:'bulk'}) } const took = Math.round(performance.now()-start); log('Bulk 500 tomó '+took+'ms'); statusEl.textContent='Listo'; refresh(); })
+    if(items.length===0){ 
+      itemsEl.innerHTML='<p class="muted">No hay items.</p>'; 
+      return; 
+    }
+    itemsEl.innerHTML = items.map(i=>`<div class="item" data-id="${i.id}" tabindex="0" role="listitem">
+      <div><strong>${i.title}</strong> <small class="muted">(${i.owner||'–'})</small></div>
+      <div>
+        <button class="btn ghost" aria-label="Editar ${i.title}">✎</button>
+        <button class="btn ghost" aria-label="Borrar ${i.title}">×</button>
+      </div>
+    </div>`).join('');
 
-document.getElementById('clearBtn').addEventListener('click', async ()=>{ if(!confirm('Borrar todo?')) return; await window.sutApi.clear(); log('Clear storage'); refresh(); })
+    // handlers
+    for(const itemDiv of itemsEl.children){
+      const id = Number(itemDiv.getAttribute('data-id'));
+      const [editBtn, delBtn] = itemDiv.querySelectorAll('button');
+      editBtn.onclick = async e=>{
+        e.preventDefault();
+        const item = await window.sutApi.get(id);
+        if(item){
+          editId = id;
+          titleIn.value = item.title;
+          ownerIn.value = item.owner;
+          contentIn.value = item.content;
+          titleIn.focus();
+        }
+      }
+      delBtn.onclick = async e=>{
+        e.preventDefault();
+        if(confirm('¿Borrar este item?')) {
+          try{
+            await window.sutApi.delete(id);
+            log(`Item ${id} eliminado.`);
+            await refresh();
+          }catch(e){
+            log('Error borrando: '+e.message);
+          }
+        }
+      }
+    }
+  }
 
-// import/export
-document.getElementById('exportBtn').addEventListener('click', ()=>{ const data = JSON.stringify(load(), null, 2); const blob = new Blob([data],{type:'application/json'}); const url = URL.createObjectURL(blob); const a=document.createElement('a'); a.href=url; a.download='sut-items.json'; a.click(); URL.revokeObjectURL(url); })
+  form.onsubmit = async e=>{
+    e.preventDefault();
+    if(!isLoggedIn()) return;
+    const data = { title: titleIn.value, owner: ownerIn.value, content: contentIn.value };
+    try{
+      if(editId){
+        await window.sutApi.update(editId, data);
+        log(`Item ${editId} actualizado.`);
+      } else {
+        const newItem = await window.sutApi.create(data);
+        log(`Item ${newItem.id} creado.`);
+      }
+      editId = null;
+      form.reset();
+      await refresh();
+    }catch(e){
+      log('Error guardando: '+e.message);
+    }
+  }
 
-document.getElementById('importBtn').addEventListener('click', ()=> document.getElementById('file').click())
+  document.getElementById('cancelBtn').onclick = e=>{
+    e.preventDefault();
+    editId = null;
+    form.reset();
+  }
 
-document.getElementById('file').addEventListener('change', (ev)=>{ const f = ev.target.files[0]; if(!f) return; const r=new FileReader(); r.onload = ()=>{ try{ const parsed = JSON.parse(r.result); if(!Array.isArray(parsed)) return alert('JSON debe ser array'); save(parsed); log('Importado '+parsed.length+' items'); refresh(); }catch(e){ alert('JSON inválido') } } ; r.readAsText(f); })
+  // Otros controles (sembrar, bulk, borrar)
+  document.getElementById('seedBtn').onclick = async e=>{
+    e.preventDefault();
+    if(!isLoggedIn()) return;
+    const base = Array.from({length:100}, (_,i)=>({
+      title: `Item de prueba #${i+1}`,
+      owner: `User${i%10}`,
+      content: `Contenido para item ${i+1}`
+    }));
+    for(const item of base){
+      await window.sutApi.create(item);
+    }
+    log('Sembrados 100 items');
+    await refresh();
+  }
 
-// expose helpers for automated tests
-window.__sutHelpers = {
-  reset(){ localStorage.removeItem(STORAGE_KEY); },
-  rawLoad(){ return load(); },
-  api: window.sutApi
-}
+  document.getElementById('bulkBtn').onclick = async e=>{
+    e.preventDefault();
+    if(!isLoggedIn()) return;
+    const n = 500;
+    for(let i=0; i<n; i++){
+      await window.sutApi.create({
+        title: `Bulk item #${i+1}`,
+        owner: `BulkUser${i%20}`,
+        content: `Bulk content for item ${i+1}`
+      });
+    }
+    log(`Sembrados ${n} items bulk`);
+    await refresh();
+  }
 
-// init
-refresh(); log('SUT listo');
+  document.getElementById('clearBtn').onclick = async e=>{
+    e.preventDefault();
+    if(!isLoggedIn()) return;
+    if(confirm('¿Seguro que quieres borrar todo?')){
+      await window.sutApi.clear();
+      log('Todos los items borrados');
+      await refresh();
+    }
+  }
 
+  searchIn.oninput = refresh;
+  sortSel.onchange = refresh;
+
+  // Botones exportar/importar (igual que antes, pero sólo si está logueado)
+  document.getElementById('exportBtn').onclick = e=>{
+    e.preventDefault();
+    if(!isLoggedIn()) return;
+    const data = JSON.stringify(load(), null, 2);
+    const blob = new Blob([data], {type:'application/json'});
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'sut_export.json';
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
+  document.getElementById('importBtn').onclick = e=>{
+    e.preventDefault();
+    if(!isLoggedIn()) return;
+    document.getElementById('file').click();
+  }
+
+  document.getElementById('file').onchange = e=>{
+    const file = e.target.files[0];
+    if(!file) return;
+    const reader = new FileReader();
+    reader.onload = async ev=>{
+      try{
+        const json = JSON.parse(ev.target.result);
+        if(Array.isArray(json)){
+          await window.sutApi.clear();
+          for(const item of json){
+            await window.sutApi.create(item);
+          }
+          log('Importación completada');
+          await refresh();
+        } else {
+          log('JSON inválido para importar');
+        }
+      }catch(err){
+        log('Error al leer JSON: '+err.message);
+      }
+    };
+    reader.readAsText(file);
+  }
+
+  // Inicializa app si está logueado
+  if(isLoggedIn()){
+    refresh();
+  }
 </script>
+
 </body>
 </html>
